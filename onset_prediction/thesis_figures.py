@@ -1,8 +1,8 @@
-#### Generate five thesis figures for the completed 2022 three-day forecasting analysis.
+#### Generate thesis figures for the completed 2022 three-day forecasting analysis.
 #### Read verified logistic-regression and random-forest results on the same held-out days.
 #### Export vector PDFs, 300 dpi previews and a provenance manifest to a fresh results folder.
 #### Optionally copy new PDFs into latex/figures. Existing files are never overwritten.
-#### The figures describe timing, outcomes, participant folds, paired AP and calibration.
+#### The figures describe timing, outcomes, participant folds, model performance and calibration.
 #### This reporting step does not fit models, alter outcomes or introduce decision thresholds.
 
 import argparse
@@ -33,7 +33,7 @@ FAMILY_LABELS = {'logistic_regression': 'Logistic regression', 'random_forest': 
 COLOURS = {'glucose': '#646464', 'wearable': '#356783', 'combined': '#B75625'}
 MARKERS = {'glucose': 's', 'wearable': 'o', 'combined': 'D'}
 STEMS = ('onset_measurement_timing_v1', 'onset_outcome_examples_v1', 'onset_participant_evaluation_v1',
-         'onset_predictive_value_v1', 'onset_calibration_v1')
+         'onset_predictive_value_v1', 'onset_calibration_v1', 'onset_roc_auc_by_input_v1')
 STYLE = {'font.family': 'serif', 'font.serif': ['STIXGeneral'], 'mathtext.fontset': 'stix',
          'font.size': 9, 'axes.labelsize': 9, 'axes.titlesize': 10,
          'xtick.labelsize': 8, 'ytick.labelsize': 8, 'axes.linewidth': .6,
@@ -55,22 +55,32 @@ def interval_point(ax, y, row, colour, marker):
     ax.plot(row.estimate, y, marker, color=colour, ms=4.5)
 
 
+def model_score_panel(ax, tables, metric):
+    #### Use the same row order, colours and markers for both scores.
+    labels, positions = [], []
+    for group, family in enumerate(FAMILIES):
+        summary = tables[family]['model_summary']
+        scores = summary.loc[summary.metric.eq(metric)].set_index('input_set')
+        for index, name in enumerate(INPUTS):
+            y = 6 - group * 4 - index
+            interval_point(ax, y, scores.loc[name], COLOURS[name], MARKERS[name])
+            labels.append(LABELS[name])
+            positions.append(y)
+        ax.text(.0075, 6.65 - group * 4, FAMILY_LABELS[family], fontsize=8, weight='bold',
+                transform=ax.get_yaxis_transform(),
+                bbox={'facecolor': 'white', 'edgecolor': 'none', 'pad': .3})
+    ax.set(yticks=positions, yticklabels=labels, ylim=(-.5, 7.05))
+
+
 def performance_figure(tables):
     #### Show absolute AP and the paired glucose contribution on separately labelled axes.
     fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.5), gridspec_kw={'width_ratios': [1.1, 1]})
     fig.subplots_adjust(left=.18, right=.98, bottom=.24, top=.85, wspace=.72)
     for ax in axes:
         clean_axes(ax)
-    labels, positions = [], []
+    model_score_panel(axes[0], tables, 'average_precision')
+
     for group, family in enumerate(FAMILIES):
-        summary = tables[family]['model_summary']
-        for index, name in enumerate(INPUTS):
-            y = 6 - group * 4 - index
-            row = summary.loc[summary.input_set.eq(name) & summary.metric.eq('average_precision')].iloc[0]
-            interval_point(axes[0], y, row, COLOURS[name], MARKERS[name])
-            labels.append(LABELS[name])
-            positions.append(y)
-        axes[0].text(.002, 6.65 - group * 4, FAMILY_LABELS[family], fontsize=8, weight='bold')
         row = tables[family]['paired_comparison'].iloc[0]
         interval_point(axes[1], 1 - group, row, COLOURS['combined'], 'D')
         axes[1].text(.5, (1.23 - group + .55) / 2.2,
@@ -84,8 +94,7 @@ def performance_figure(tables):
     upper = max(0, *(row.ci_upper for row in differences))
     padding = max(.005, (upper - lower) * .12)
     axes[0].axvline(prevalence, color='#646464', ls='--', lw=.8)
-    axes[0].set(yticks=positions, yticklabels=labels, ylim=(-.5, 7.05),
-                xlim=(0, min(1.05, upper_ap * 1.15)), xlabel='Average precision (AP)')
+    axes[0].set(xlim=(0, min(1.05, upper_ap * 1.15)), xlabel='Average precision (AP)')
     axes[0].xaxis.set_major_locator(MaxNLocator(nbins=4))
     axes[0].set_title('(a) Pooled held-out performance', loc='left', pad=20)
     axes[1].axvline(0, color='#646464', ls='--', lw=.8)
@@ -96,6 +105,25 @@ def performance_figure(tables):
     axes[1].set_title('(b) Added value of glucose', loc='left', pad=20)
     fig.text(.18, .055, f'Dashed lines: positive-day proportion ({prevalence:.2%}) in (a); zero difference in (b).',
              fontsize=8)
+    return fig
+
+
+def roc_auc_figure(tables):
+    #### Plot the saved ranking scores and their intervals beside a chance-ranking reference.
+    fig, ax = plt.subplots(figsize=(2.85, 2.67))
+    fig.subplots_adjust(left=.275, right=.975, bottom=.17, top=.965)
+    clean_axes(ax)
+    model_score_panel(ax, tables, 'roc_auc')
+
+    #### Include every confidence limit and the reference on a scale bounded by zero and one.
+    chance = .5
+    scores = [tables[family]['model_summary'].query("metric == 'roc_auc'") for family in FAMILIES]
+    lower = min(chance, *(rows.ci_lower.min() for rows in scores))
+    upper = max(chance, *(rows.ci_upper.max() for rows in scores))
+    padding = max(.02, (upper - lower) * .05)
+    ax.axvline(chance, color='#646464', ls='--', lw=.8)
+    ax.set(xlim=(max(0, lower - padding), min(1, upper + padding)), xlabel='ROC-AUC')
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=5, steps=[1, 2, 2.5, 5, 10]))
     return fig
 
 
@@ -182,7 +210,7 @@ def run(logistic, forest, destination, latex_figures=None):
     destination.mkdir(parents=True)
     with plt.rc_context(STYLE):
         figures = (measurement_timeline(), outcome_examples(), evaluation_diagram(),
-                   performance_figure(tables), calibration_figure(tables))
+                   performance_figure(tables), calibration_figure(tables), roc_auc_figure(tables))
         for fig, stem in zip(figures, STEMS, strict=True):
             export_figure(fig, destination, stem)
     outputs = sorted(destination.iterdir())

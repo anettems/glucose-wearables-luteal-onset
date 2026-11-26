@@ -15,7 +15,7 @@ from onset_prediction.figure_data import validate_design, validate_estimates
 from onset_prediction.metrics import (bootstrap_metrics, calibration_bins, participant_draws,
                                       summary_tables)
 from onset_prediction.thesis_figures import (STEMS, calibration_figure, check_destinations,
-                                           export_figure, performance_figure)
+                                           export_figure, performance_figure, roc_auc_figure)
 from onset_prediction.figure_diagrams import (evaluation_diagram, measurement_timeline,
                                              outcome_examples)
 
@@ -94,6 +94,24 @@ class FigureDataTests(unittest.TestCase):
 class FigureExportTests(unittest.TestCase):
     #### Verify plotted numerical coordinates, complete bin counts and safe exports.
 
+    def test_roc_auc_points_intervals_and_chance_reference(self):
+        #### Check all six plot rows against the saved ROC-AUC scores and confidence limits.
+        tables = synthetic_results()
+        families = {name: tables for name in ('logistic_regression', 'random_forest')}
+        fig = roc_auc_figure(families)
+        self.addCleanup(plt.close, fig)
+        ax = fig.axes[0]
+        scores = tables['model_summary'].query("metric == 'roc_auc'").set_index('input_set')
+        input_order = ['glucose', 'wearable', 'combined'] * 2
+
+        for index, name in enumerate(input_order):
+            row = scores.loc[name]
+            interval, _, point = ax.lines[3 * index:3 * (index + 1)]
+            np.testing.assert_allclose(interval.get_xdata(), [row.ci_lower, row.ci_upper])
+            np.testing.assert_allclose(point.get_xdata(), [row.estimate])
+        np.testing.assert_allclose(ax.lines[-1].get_xdata(), [.5, .5])
+        self.assertEqual(ax.lines[-1].get_linestyle(), '--')
+
     def test_calibration_points_and_counts(self):
         #### Empty bins have no points, and count rows retain every day including probability one.
         tables = synthetic_results()
@@ -114,7 +132,8 @@ class FigureExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             destination = Path(folder)
             figures = [measurement_timeline(), outcome_examples(), evaluation_diagram(),
-                       performance_figure(families), calibration_figure(families)]
+                       performance_figure(families), calibration_figure(families),
+                       roc_auc_figure(families)]
             for fig, stem in zip(figures, STEMS, strict=True):
                 export_figure(fig, destination, stem)
             self.assertEqual(len(list(destination.iterdir())), 2 * len(STEMS))

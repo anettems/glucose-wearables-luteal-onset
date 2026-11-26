@@ -1,13 +1,13 @@
 # Three-day forecasting thesis figures
 
-Generate the five scientific figures from the thesis workspace:
+Generate the scientific figures from the thesis workspace:
 
 ```powershell
 code/.venv/Scripts/python.exe code/onset_prediction/thesis_figures.py --latex-figures-dir latex/figures
 ```
 
 This creates vector PDFs, 300 dpi PNG previews and `figure_manifest.json` under
-`results/onset_thesis_figures_2022_v3`, and copies the five new PDFs into
+`results/onset_thesis_figures_2022_v3`, and copies the new PDFs into
 `latex/figures`. Existing files are never overwritten. For a later run, supply a
 fresh `--results-dir` and omit the LaTeX export when the assets already exist.
 
@@ -26,6 +26,8 @@ The figures show:
    paired combined-minus-wearable AP difference within each model family.
 5. Observed frequencies against mean predicted probabilities in the ten fixed
    bins, with exact bin counts for all three input sets in each model family.
+6. Pooled ROC-AUC for all six configurations, with 95% confidence intervals
+   and a reference line at 0.50 for chance ranking (`onset_roc_auc_by_input_v1`).
 
 The script verifies the hashes of the saved inputs and historical freeze links.
 It checks identical cohorts, outcomes, participant folds and participant bootstrap

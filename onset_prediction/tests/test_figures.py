@@ -15,7 +15,8 @@ from onset_prediction.figure_data import validate_design, validate_estimates
 from onset_prediction.metrics import (bootstrap_metrics, calibration_bins, participant_draws,
                                       summary_tables)
 from onset_prediction.thesis_figures import (STEMS, calibration_figure, check_destinations,
-                                           export_figure, performance_figure, roc_auc_figure)
+                                           export_figure, performance_figure, reliability_figures,
+                                           roc_auc_figure)
 from onset_prediction.figure_diagrams import (evaluation_diagram, measurement_timeline,
                                              outcome_examples)
 
@@ -124,6 +125,34 @@ class FigureExportTests(unittest.TestCase):
         self.assertEqual(len(counts.texts), 30)
         self.assertEqual(sum(int(text.get_text()) for text in counts.texts), 12)
         plt.close(fig)
+
+    def test_separate_reliability_diagrams(self):
+        #### Check the four configurations, their shared scales and all point and bar values.
+        tables = synthetic_results()
+        families = {name: tables for name in ('logistic_regression', 'random_forest')}
+        expected = [('Logistic regression', 'wearable'), ('Logistic regression', 'combined'),
+                    ('Random forest', 'wearable'), ('Random forest', 'combined')]
+        figures = list(reliability_figures(families))
+        self.assertEqual(len(figures), len(expected))
+        for fig, (family, name) in zip(figures, expected, strict=True):
+            self.addCleanup(plt.close, fig)
+            ax, counts = fig.axes
+            bins = tables['calibration_bins'].query('input_set == @name')
+            occupied = bins.loc[bins.days.gt(0)]
+            self.assertTrue(ax.get_title(loc='left').startswith(family))
+            np.testing.assert_allclose(ax.collections[0].get_offsets(),
+                                       occupied[['mean_probability', 'observed_frequency']])
+            np.testing.assert_allclose(ax.lines[0].get_xdata(), [0, 1])
+            np.testing.assert_allclose(ax.lines[0].get_ydata(), [0, 1])
+            self.assertEqual(ax.lines[0].get_linestyle(), '--')
+            np.testing.assert_allclose(ax.get_xlim(), counts.get_xlim())
+            np.testing.assert_allclose(counts.get_xlim(), figures[0].axes[1].get_xlim())
+            np.testing.assert_allclose(counts.get_ylim(), figures[0].axes[1].get_ylim())
+            np.testing.assert_allclose([bar.get_height() for bar in counts.patches], bins.days)
+            np.testing.assert_allclose([bar.get_x() for bar in counts.patches], bins.lower)
+            np.testing.assert_allclose([bar.get_width() for bar in counts.patches], .1)
+            self.assertEqual([text.get_text() for text in counts.texts],
+                             [str(days) if days else '' for days in bins.days])
 
     def test_figure_exports_and_no_overwrite(self):
         #### Export every diagram and result figure, retaining existing outputs on a repeat call.

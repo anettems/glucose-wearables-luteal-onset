@@ -29,6 +29,21 @@ The figures show:
 6. Pooled ROC-AUC for all six configurations, with 95% confidence intervals
    and a reference line at 0.50 for chance ranking (`onset_roc_auc_by_input_v1`).
 
+Generate just the four reliability diagrams used in the Results section with:
+
+```powershell
+code/.venv/Scripts/python.exe code/onset_prediction/thesis_figures.py --reliability-only
+```
+
+This writes the four PDFs, PNG previews and a manifest to
+`results/onset_reliability_diagrams_2022_v1`. The plots cover logistic regression
+and random forest, each with wearable inputs alone and wearable plus glucose
+inputs. A histogram shows how many test days contributed to each point.
+All four figures use the same scales, extending to include every populated
+probability range and every observed percentage. Add
+`--latex-figures-dir latex/figures` only when the four PDFs do not already exist
+there, and use a fresh `--results-dir` for a repeat run.
+
 The script verifies the hashes of the saved inputs and historical freeze links.
 It checks identical cohorts, outcomes, participant folds and participant bootstrap
 draws across both model families. Pooled metrics and calibration bins are checked

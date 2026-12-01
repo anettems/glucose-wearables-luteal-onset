@@ -3,6 +3,7 @@
 #### Export vector PDFs, 300 dpi previews and a provenance manifest to a fresh results folder.
 #### Optionally copy new PDFs into latex/figures. Existing files are never overwritten.
 #### The figures describe timing, outcomes, participant folds, model performance and calibration.
+#### The four separate reliability diagrams can be generated without exporting the other figures.
 #### This reporting step does not fit models, alter outcomes or introduce decision thresholds.
 
 import argparse
@@ -18,7 +19,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator, PercentFormatter
+from matplotlib.ticker import MaxNLocator, MultipleLocator, PercentFormatter
 import numpy as np
 
 from onset_prediction.figure_data import FAMILIES, digest, load_results
@@ -34,6 +35,13 @@ COLOURS = {'glucose': '#646464', 'wearable': '#356783', 'combined': '#B75625'}
 MARKERS = {'glucose': 's', 'wearable': 'o', 'combined': 'D'}
 STEMS = ('onset_measurement_timing_v1', 'onset_outcome_examples_v1', 'onset_participant_evaluation_v1',
          'onset_predictive_value_v1', 'onset_calibration_v1', 'onset_roc_auc_by_input_v1')
+RELIABILITY_STEMS = {
+    ('logistic_regression', 'wearable'): 'onset_calibration_logistic_wearable_v1',
+    ('logistic_regression', 'combined'): 'onset_calibration_logistic_wearable_glucose_v1',
+    ('random_forest', 'wearable'): 'onset_calibration_forest_wearable_v1',
+    ('random_forest', 'combined'): 'onset_calibration_forest_wearable_glucose_v1',
+}
+RELIABILITY_LABELS = {'wearable': 'Wearable only', 'combined': 'Wearable + glucose'}
 STYLE = {'font.family': 'serif', 'font.serif': ['STIXGeneral'], 'mathtext.fontset': 'stix',
          'font.size': 9, 'axes.labelsize': 9, 'axes.titlesize': 10,
          'xtick.labelsize': 8, 'ytick.labelsize': 8, 'axes.linewidth': .6,
@@ -177,7 +185,62 @@ def calibration_figure(tables):
     return fig
 
 
-def check_destinations(destination, latex_figures):
+def reliability_limits(bin_tables):
+    #### Use shared scales that include every occupied range and all observed percentages.
+    last_edges = [bins.loc[bins.days.gt(0), 'upper'].max() for bins in bin_tables]
+    largest_frequency = max(bins.observed_frequency.max() for bins in bin_tables)
+    frequency_limit = np.ceil(largest_frequency * 10) / 10
+    probability_limit = max(max(last_edges), frequency_limit)
+    day_limit = 1.24 * max(bins.days.max() for bins in bin_tables)
+    return probability_limit, day_limit
+
+
+def reliability_figure(bins, family, name, probability_limit, day_limit):
+    #### Compare predicted and observed percentages above a histogram for the same ranges.
+    fig, (ax, counts) = plt.subplots(
+        2, 1, figsize=(5.5, 3.4), sharex=True, gridspec_kw={'height_ratios': [3, 1]})
+    fig.subplots_adjust(left=.15, right=.98, bottom=.15, top=.91, hspace=.13)
+    for panel in (ax, counts):
+        clean_axes(panel)
+
+    #### Empty ranges have no reliability point. Exact counts keep tiny bars interpretable.
+    occupied = bins.loc[bins.days.gt(0)]
+    ax.plot([0, probability_limit], [0, probability_limit], ls='--', color='#777777',
+            lw=.8, label='Perfect agreement')
+    ax.scatter(occupied.mean_probability, occupied.observed_frequency, color=COLOURS[name],
+               marker=MARKERS[name], s=26, edgecolors='white', linewidths=.35, zorder=3)
+    bars = counts.bar(bins.lower, bins.days, width=bins.upper - bins.lower, align='edge',
+                      color=COLOURS[name], alpha=.58, edgecolor='white', linewidth=.55)
+    counts.bar_label(bars, labels=[f'{n:,}' if n else '' for n in bins.days],
+                     padding=2, fontsize=8)
+
+    #### Leave a small margin at the probability boundaries so markers remain visible.
+    ax.set(ylim=(-.015, probability_limit + .015), ylabel='Days followed by onset')
+    ax.set_title(f'{FAMILY_LABELS[family]}, {RELIABILITY_LABELS[name].lower()}', loc='left')
+    ax.legend(loc='upper left', frameon=False, fontsize=8)
+    ax.tick_params(axis='x', length=0)
+    counts.set(xlim=(-.015, probability_limit + .015), ylim=(0, day_limit),
+               xlabel='Predicted probability of onset', ylabel='Test days')
+    counts.yaxis.set_major_locator(MaxNLocator(nbins=2, integer=True))
+    counts.xaxis.set_major_locator(MultipleLocator(.2 if probability_limit > .6 else .1))
+    counts.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+    ax.yaxis.set_major_locator(MultipleLocator(.2 if probability_limit > .6 else .1))
+    ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+    return fig
+
+
+def reliability_figures(tables):
+    #### Draw the four wearable comparisons in thesis order on the same axes.
+    selected = {}
+    for family, name in RELIABILITY_STEMS:
+        bins = tables[family]['calibration_bins']
+        selected[(family, name)] = bins.loc[bins.input_set.eq(name)].sort_values('bin')
+    limits = reliability_limits(selected.values())
+    for (family, name), bins in selected.items():
+        yield reliability_figure(bins, family, name, *limits)
+
+
+def check_destinations(destination, latex_figures, stems=STEMS):
     #### Reject existing outputs and any destination outside the approved generated folders.
     destination = destination.resolve()
     if (WORKSPACE / 'results').resolve() not in destination.parents:
@@ -187,7 +250,7 @@ def check_destinations(destination, latex_figures):
     if latex_figures is not None:
         if latex_figures.resolve() != (WORKSPACE / 'latex/figures').resolve():
             raise ValueError('LaTeX exports must go to latex/figures')
-        for stem in STEMS:
+        for stem in stems:
             if (latex_figures / f'{stem}.pdf').exists():
                 raise FileExistsError(latex_figures / f'{stem}.pdf')
 
@@ -203,19 +266,21 @@ def export_figure(fig, destination, stem):
     plt.close(fig)
 
 
-def run(logistic, forest, destination, latex_figures=None):
+def run(logistic, forest, destination, latex_figures=None, reliability_only=False):
     #### Validate saved results, create the figures and record their complete provenance.
-    check_destinations(destination, latex_figures)
+    stems = tuple(RELIABILITY_STEMS.values()) if reliability_only else STEMS
+    check_destinations(destination, latex_figures, stems)
     tables, config, inputs = load_results(logistic, forest)
     destination.mkdir(parents=True)
     with plt.rc_context(STYLE):
-        figures = (measurement_timeline(), outcome_examples(), evaluation_diagram(),
-                   performance_figure(tables), calibration_figure(tables), roc_auc_figure(tables))
-        for fig, stem in zip(figures, STEMS, strict=True):
+        figures = reliability_figures(tables) if reliability_only else (
+            measurement_timeline(), outcome_examples(), evaluation_diagram(),
+            performance_figure(tables), calibration_figure(tables), roc_auc_figure(tables))
+        for fig, stem in zip(figures, stems, strict=True):
             export_figure(fig, destination, stem)
     outputs = sorted(destination.iterdir())
     if latex_figures is not None:
-        for stem in STEMS:
+        for stem in stems:
             target = latex_figures / f'{stem}.pdf'
             shutil.copyfile(destination / target.name, target)
             outputs.append(target)
@@ -231,7 +296,7 @@ def run(logistic, forest, destination, latex_figures=None):
                              **{name: version(name) for name in ('matplotlib', 'numpy', 'pandas', 'scikit-learn')}},
                 'style': STYLE, 'png_dpi': 300, 'bootstrap_scope': config['bootstrap_scope']}
     (destination / 'figure_manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
-    print(f'Exported {len(STEMS)} verified figures to {destination}', flush=True)
+    print(f'Exported {len(stems)} verified figures to {destination}', flush=True)
 
 
 def main():
@@ -241,12 +306,16 @@ def main():
                         default=WORKSPACE / 'results/onset_logistic_2022_v1/evaluation')
     parser.add_argument('--forest-dir', type=Path,
                         default=WORKSPACE / 'results/onset_forest_2022_v1/evaluation')
-    parser.add_argument('--results-dir', type=Path,
-                        default=WORKSPACE / 'results/onset_thesis_figures_2022_v3')
+    parser.add_argument('--results-dir', type=Path)
     parser.add_argument('--latex-figures-dir', type=Path)
+    parser.add_argument('--reliability-only', action='store_true',
+                        help='Export the four wearable and wearable-plus-glucose diagrams')
     args = parser.parse_args()
-    run(args.logistic_dir.resolve(), args.forest_dir.resolve(), args.results_dir.resolve(),
-        args.latex_figures_dir)
+    default_dir = ('onset_reliability_diagrams_2022_v1' if args.reliability_only
+                   else 'onset_thesis_figures_2022_v3')
+    destination = args.results_dir or WORKSPACE / 'results' / default_dir
+    run(args.logistic_dir.resolve(), args.forest_dir.resolve(), destination.resolve(),
+        args.latex_figures_dir, reliability_only=args.reliability_only)
 
 
 if __name__ == '__main__':

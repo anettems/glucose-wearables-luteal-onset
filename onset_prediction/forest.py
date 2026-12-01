@@ -1,6 +1,6 @@
 #### Fit random forests directly to the three-day onset outcome using saved participant folds.
-#### Reuse training-only wearable replacement, with no feature scaling or class weighting.
-#### Tune only minimum leaf size by mean validation AP; exact ties favour larger leaves.
+#### Reuse training-only wearable replacement without feature scaling.
+#### The primary evaluation uses no class weights and tunes only minimum leaf size.
 
 from dataclasses import dataclass
 
@@ -26,22 +26,25 @@ class FittedForest:
     input_set: str
 
 
-def create_forest(leaf_size):
-    #### Fix every forest setting except the agreed minimum observations per leaf.
+def create_forest(leaf_size, *, positive_weight=1):
+    #### Set the leaf size and optionally give positive days more weight in the follow-up.
     settings = protocol.record()["models"]["random_forest"]
     if leaf_size not in settings["min_samples_leaf"]:
         raise ValueError("Minimum leaf size must be one of 1, 5 and 10")
+    if not np.isfinite(positive_weight) or positive_weight < 1:
+        raise ValueError("Positive class weight must be finite and at least one")
+    weights = None if positive_weight == 1 else {0: 1, 1: positive_weight}
     return RandomForestClassifier(
         n_estimators=settings["n_estimators"], max_depth=settings["max_depth"],
         max_features=settings["max_features"], min_samples_leaf=leaf_size,
         criterion=settings["criterion"], min_samples_split=settings["min_samples_split"],
         bootstrap=settings["bootstrap"], max_samples=settings["max_samples"],
-        class_weight=None, random_state=protocol.SEED, n_jobs=1,
+        class_weight=weights, random_state=protocol.SEED, n_jobs=1,
         min_weight_fraction_leaf=0, max_leaf_nodes=None, min_impurity_decrease=0,
         oob_score=False, verbose=0, warm_start=False, ccp_alpha=0, monotonic_cst=None)
 
 
-def fit_forest(training, input_set, leaf_size):
+def fit_forest(training, input_set, leaf_size, *, positive_weight=1):
     #### Fit training medians and the fixed-depth forest, without standardising the inputs.
     validate_keys(training)
     labels = training[protocol.TARGET].to_numpy(dtype=float)
@@ -52,7 +55,7 @@ def fit_forest(training, input_set, leaf_size):
     if not np.isfinite(medians.to_numpy(dtype=float)).all():
         raise ValueError("A predictor has no finite observed training median")
     matrix = input_matrix(training, columns, medians)
-    estimator = create_forest(leaf_size)
+    estimator = create_forest(leaf_size, positive_weight=positive_weight)
     estimator.fit(matrix, labels.astype(int))
     return FittedForest(estimator, columns, medians, tuple(sorted(training.id.unique())),
                         len(training), input_set)

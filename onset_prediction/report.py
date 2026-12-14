@@ -3,7 +3,7 @@
 #### The report concerns the three-day outcome, with no alert or threshold-based analysis.
 
 
-def write_report(output, tables, model_family="logistic_regression"):
+def write_report(output, tables, model_family="logistic_regression", first_day=1):
     #### Save the cohort, selected settings, pooled metrics and paired glucose comparison.
     summary, paired = tables["model_summary"], tables["paired_comparison"].iloc[0]
     probability = tables["probability_summary"]
@@ -12,7 +12,9 @@ def write_report(output, tables, model_family="logistic_regression"):
     title = "Random forest" if forest else "Logistic regression"
     setting = "min_samples_leaf" if forest else "C"
     setting_label = "Minimum leaf size" if forest else "C"
+    window = "today through two days ahead (t through t+2)" if first_day == 0 else "one to three days ahead (t+1 through t+3)"
     lines = [f"# {title}: three-day luteal-onset probabilities", "",
+             f"Outcome window covers {window} at a daily prediction time of 14:00.", "",
              f"Cohort: {int(first.participants)} participants and {int(first.days)} identical held-out days; "
              f"{int(first.positive_days)} positive days ({first.prevalence:.2%}).", "",
              "All models use current values, personal deviations and seven-day trends.",

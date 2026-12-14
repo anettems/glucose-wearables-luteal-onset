@@ -164,3 +164,21 @@ the original 2,000 paired participant draws. Intervals are conditional on the
 fitted models and selected thresholds. Undefined precision (no positive
 predictions) remains missing. Sensitivity counts positive days, not distinct
 onset events. No models are refitted and no alert rules are introduced.
+
+## Three-day window including today
+
+The [supplement](TODAY_PROTOCOL.md) defines a second outcome for t, t+1 and t+2
+at the same 14:00 prediction time. Use `--include-today` for each stage. The
+commands below retain the original test and validation assignments, after auditing
+them on the revised outcome. They write to fresh, versioned `*_today_2022_v1`
+directories. See `horizon_comparison_2022_v1` under `results/` for the comparison.
+
+```powershell
+code/.venv/Scripts/python.exe -m unittest discover -s code/onset_prediction/tests -v
+code/.venv/Scripts/python.exe code/onset_prediction/main.py --include-today --reuse-folds-from results/onset_prediction_2022_v1
+code/.venv/Scripts/python.exe code/onset_prediction/main.py --include-today --freeze-logistic
+code/.venv/Scripts/python.exe code/onset_prediction/main.py --include-today --freeze-forest
+code/.venv/Scripts/python.exe code/onset_prediction/main.py --include-today --evaluate-logistic
+code/.venv/Scripts/python.exe code/onset_prediction/main.py --include-today --evaluate-forest
+code/.venv/Scripts/python.exe code/onset_prediction/horizon_comparison.py
+```

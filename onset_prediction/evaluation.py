@@ -98,25 +98,25 @@ def probability_tables(predictions, model_family="logistic_regression"):
             "fold_metrics": pd.DataFrame(fold_rows), "probability_summary": pd.DataFrame(probability_rows)}
 
 
-def run_logistic(frozen, output):
+def run_logistic(frozen, output, first_day=1):
     #### Run logistic regression from a current, verified logistic freeze.
-    return run_evaluation(frozen, output, "logistic_regression")
+    return run_evaluation(frozen, output, "logistic_regression", first_day)
 
 
-def run_forest(frozen, output):
+def run_forest(frozen, output, first_day=1):
     #### Run random forest from its own freeze with shared logistic cohort and participant draws.
-    return run_evaluation(frozen, output, "random_forest")
+    return run_evaluation(frozen, output, "random_forest", first_day)
 
 
-def run_evaluation(frozen, output, model_family):
+def run_evaluation(frozen, output, model_family, first_day=1):
     #### Check the model-specific freeze and save a complete paired evaluation in fresh outputs.
     frozen, output = Path(frozen), Path(output)
     check_results_destination(output, (frozen,))
     if model_family == "random_forest":
         from onset_prediction.forest_freezing import load_forest_frozen
-        data, test, validation, draws = load_forest_frozen(frozen)
+        data, test, validation, draws = load_forest_frozen(frozen, first_day)
     elif model_family == "logistic_regression":
-        data, test, validation, draws = load_frozen(frozen)
+        data, test, validation, draws = load_frozen(frozen, first_day)
     else:
         raise ValueError("Unknown model family")
     output.mkdir(parents=True, exist_ok=True)
@@ -134,7 +134,7 @@ def run_evaluation(frozen, output, model_family):
             tables["test_predictions"], tables["bootstrap_metrics"], model_family)
         for name, frame in tables.items():
             frame.to_csv(output / f"{name}.csv", index=False)
-        write_report(output, tables, model_family)
+        write_report(output, tables, model_family, first_day)
         paths = sorted(path for path in output.rglob("*") if path.is_file() and path.name != "run_status.json")
         write_json(output / "output_manifest.json", {
             "files": {str(path.relative_to(output)): file_sha256(path) for path in paths}})

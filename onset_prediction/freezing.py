@@ -36,10 +36,16 @@ def versions():
     return {"python": platform.python_version(), **{name: version(name) for name in packages}}
 
 
-def evaluation_record():
+def evaluation_version(first_day):
+    #### Give the same-day logistic evaluation its own version and keep the historical identifier.
+    protocol.horizon_days(first_day)
+    return EVALUATION_VERSION if first_day == 1 else "2026-12-14-onset-today-3d-logistic-v1"
+
+
+def evaluation_record(first_day=1):
     #### Extend the unchanged feasibility design with this logistic-only execution stage.
-    record = protocol.record()
-    record.update({"evaluation_version": EVALUATION_VERSION, "stage": "logistic_evaluation",
+    record = protocol.record(first_day)
+    record.update({"evaluation_version": evaluation_version(first_day), "stage": "logistic_evaluation",
                    "enabled_model_families": ["logistic_regression"],
                    "deferred_model_families": ["random_forest"],
                    "wearable_replacement": "training_participant_feature_median_for_wearables_only",
@@ -80,7 +86,7 @@ def construction_sources(sources):
             if name.replace("\\", "/") not in entry_points}
 
 
-def load_feasibility(processed, results):
+def load_feasibility(processed, results, first_day=1):
     #### Verify the completed preparation and its unchanged feature/outcome construction sources.
     processed, results = Path(processed).resolve(), Path(results).resolve()
     manifest, provenance = read_json(results / "manifest.json"), read_json(results / "provenance.json")
@@ -88,7 +94,7 @@ def load_feasibility(processed, results):
         raise ValueError("A completed feasible preparation is required")
     verify_hashes(manifest["files"])
     verify_hashes(provenance["inputs"])
-    if read_json(results / "evaluation_protocol.json") != protocol.record():
+    if read_json(results / "evaluation_protocol.json") != protocol.record(first_day):
         raise ValueError("The saved feasibility design differs from the current design")
     #### Only the entry point and user documentation may change when adding an evaluation mode.
     verify_hashes(construction_sources(provenance["sources"]), protocol.ROOT)
@@ -108,11 +114,11 @@ def load_feasibility(processed, results):
     return observations, inputs
 
 
-def freeze_logistic(processed, feasibility_results, frozen):
+def freeze_logistic(processed, feasibility_results, frozen, first_day=1):
     #### Save the existing cohort, assignments, bootstrap draws and settings before any fitting.
     processed, feasibility_results, frozen = map(Path, (processed, feasibility_results, frozen))
     check_results_destination(frozen, (processed, feasibility_results))
-    data, inputs = load_feasibility(processed, feasibility_results)
+    data, inputs = load_feasibility(processed, feasibility_results, first_day)
     test = pd.read_csv(feasibility_results / "participant_folds.csv")
     validation = pd.read_csv(feasibility_results / "validation_fold_assignments.csv")
     links = pd.read_csv(processed / "reference_links.csv")
@@ -126,28 +132,28 @@ def freeze_logistic(processed, feasibility_results, frozen):
               "bootstrap_participants": participant_draws(data.id.unique())}
     for name, frame in frames.items():
         frame.to_csv(frozen / f"{name}.csv", index=False)
-    write_json(frozen / "evaluation_protocol.json", evaluation_record())
+    write_json(frozen / "evaluation_protocol.json", evaluation_record(first_day))
     write_json(frozen / "software_versions.json", versions())
-    shutil.copyfile(protocol.ROOT.parent / "EVALUATION_PROTOCOL.md", frozen / "protocol_snapshot.md")
+    shutil.copyfile(protocol.document(first_day), frozen / "protocol_snapshot.md")
     files = {path.name: file_sha256(path) for path in sorted(frozen.iterdir())}
-    write_json(frozen / "freeze_manifest.json", {"status": "frozen", "version": EVALUATION_VERSION,
+    write_json(frozen / "freeze_manifest.json", {"status": "frozen", "version": evaluation_version(first_day),
                "created_utc": datetime.now(timezone.utc).isoformat(), "models_fitted": False,
                "predictions_generated": False, "sources": source_hashes(), "inputs": inputs, "files": files})
     return {"participants": int(data.id.nunique()), "days": len(data), "directory": str(frozen.resolve())}
 
 
-def load_frozen(frozen):
+def load_frozen(frozen, first_day=1):
     #### Verify current sources, numerical versions and every saved file before allowing fitting.
     frozen = Path(frozen)
     manifest = read_json(frozen / "freeze_manifest.json")
-    if manifest.get("status") != "frozen" or manifest.get("version") != EVALUATION_VERSION:
+    if manifest.get("status") != "frozen" or manifest.get("version") != evaluation_version(first_day):
         raise ValueError("Incomplete or incompatible logistic freeze")
     verify_hashes(manifest["sources"], protocol.ROOT)
     if manifest["sources"] != source_hashes():
         raise ValueError("Analysis sources were added or removed after freezing")
     verify_hashes(manifest["inputs"])
     verify_hashes(manifest["files"], frozen)
-    if read_json(frozen / "evaluation_protocol.json") != evaluation_record():
+    if read_json(frozen / "evaluation_protocol.json") != evaluation_record(first_day):
         raise ValueError("Logistic settings changed after freezing")
     if read_json(frozen / "software_versions.json") != versions():
         raise ValueError("Numerical software changed after freezing")

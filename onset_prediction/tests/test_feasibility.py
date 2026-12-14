@@ -63,6 +63,26 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(outcomes.loc[3, protocol.TARGET], 0)
         self.assertTrue(event_links(outcomes.reset_index()).empty)
 
+    def test_including_today_moves_the_three_day_window_one_day_earlier(self):
+        #### A start on day six contributes to days four, five and six in the new window.
+        data = timeline(range(1, 10), ["follicular"] * 5 + ["luteal"] * 4)
+        outcomes = future_outcomes(start_statuses(data), first_day=0).set_index("day_in_study")
+        self.assertEqual(outcomes.loc[[3, 4, 5, 6, 7], protocol.TARGET].tolist(), [0, 1, 1, 1, 0])
+        self.assertTrue(pd.isna(outcomes.loc[8, protocol.TARGET]))
+        links = event_links(outcomes.reset_index(), first_day=0)
+        self.assertEqual(links.lead_days.tolist(), [2, 1, 0])
+        self.assertEqual(links.reference_day.tolist(), [6, 6, 6])
+        self.assertEqual(protocol.record(0)["horizon_days"], [0, 1, 2])
+        self.assertNotEqual(protocol.record(0)["version"], protocol.record()["version"])
+
+    def test_including_today_keeps_uncertain_windows_unknown(self):
+        #### An exact onset on the current date survives gaps, but an uncertain onset does not.
+        exact = timeline([1, 2, 4], ["follicular", "luteal", "luteal"])
+        uncertain = timeline([1, 3, 4, 5], ["follicular", "luteal", "luteal", "luteal"], participant=2)
+        outcomes = future_outcomes(start_statuses(pd.concat([exact, uncertain])), first_day=0)
+        self.assertEqual(outcomes.loc[outcomes.id.eq(1) & outcomes.day_in_study.eq(2), protocol.TARGET].item(), 1)
+        self.assertTrue(pd.isna(outcomes.loc[outcomes.id.eq(2) & outcomes.day_in_study.eq(3), protocol.TARGET].item()))
+
     def test_known_start_overrides_other_unknown_days(self):
         #### One exact start is enough for a positive despite another missing future record.
         data = timeline([1, 2, 4], ["follicular", "luteal", "luteal"])

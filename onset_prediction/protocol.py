@@ -8,6 +8,7 @@ from model_inputs import FEATURE_SETS
 
 
 VERSION = "2026-11-03-onset-3d-v1"
+TODAY_VERSION = "2026-12-14-onset-today-3d-v1"
 ROOT = Path(__file__).resolve().parents[1]
 KEY = ["id", "study_interval", "day_in_study"]
 TARGET = "onset_within_3_days"
@@ -27,9 +28,24 @@ def feature_columns(input_set):
     return base + [f"{name}__deviation" for name in base] + [f"{name}__slope" for name in base]
 
 
-def record():
+def horizon_days(first_day):
+    #### Support the original window and the window shifted one day earlier.
+    if first_day not in (0, 1):
+        raise ValueError("The three-day window must start today (0) or tomorrow (1)")
+    return list(range(first_day, first_day + HORIZON))
+
+
+def document(first_day):
+    #### Find the human-readable protocol or the supplement for today's window.
+    horizon_days(first_day)
+    if first_day == 0:
+        return Path(__file__).with_name("TODAY_PROTOCOL.md")
+    return ROOT.parent / "EVALUATION_PROTOCOL.md"
+
+
+def record(first_day=1):
     #### Save machine-readable choices for this preparation stage and later model development.
-    return {
+    settings = {
         "version": VERSION, "stage": "feasibility_only", "study_interval": 2022,
         "target": TARGET, "horizon_days": [1, 2, 3], "prediction_cutoff": "14:00:00",
         "reference_start": "luteal_after_recognised_non_luteal_on_previous_calendar_day",
@@ -66,3 +82,13 @@ def record():
                       "pairing": "same_draw_for_all_six_configurations", "interval": "95_percentile"},
         "alerts": False, "models_fitted": False, "predictions_generated": False,
     }
+    if first_day == 0:
+        settings.update(version=TODAY_VERSION, horizon_days=[0, 1, 2],
+                        positive="any_exact_start_on_t_through_t_plus_2_even_if_other_days_unknown",
+                        negative="all_three_window_start_statuses_known_zero",
+                        unknown="no_exact_start_and_at_least_one_unknown_window_start_status",
+                        cohort="shared_sensor_history_eligible_days_with_known_outcome; no_phase_restriction",
+                        allocation="audited_balanced_historical_folds_or_seeded_capacity_balanced_allocation",
+                        same_day_timing="date_only; onset_can_precede_the_prediction_cutoff")
+    settings["horizon_days"] = horizon_days(first_day)
+    return settings

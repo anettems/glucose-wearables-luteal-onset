@@ -28,12 +28,14 @@ def model_components(model_family):
 
 
 def evaluate_one(development, testing, assignments, input_set, test_fold, model_directory,
-                 model_family="logistic_regression", *, include_bleed=False):
+                 model_family="logistic_regression", *, include_bleed=False, include_history=True):
     #### Tune on validation participants, refit all development participants, then test once.
     tune, fit, predict, record_parameters, setting = model_components(model_family)
     chosen, tuning, validation, validation_parameters = tune(
-        development, assignments, input_set, include_bleed=include_bleed)
-    fitted = fit(development, input_set, chosen, include_bleed=include_bleed)
+        development, assignments, input_set, include_bleed=include_bleed,
+        include_history=include_history)
+    fitted = fit(development, input_set, chosen, include_bleed=include_bleed,
+                 include_history=include_history)
     probabilities = predict(fitted, testing)
     prediction = testing[protocol.KEY + [protocol.TARGET]].assign(probability=probabilities)
     parameters = record_parameters(fitted)
@@ -66,7 +68,7 @@ def check_shared_replacements(parameters):
 
 
 def fit_test_folds(data, test, validation, model_directory, model_family="logistic_regression",
-                   *, include_bleed=False):
+                   *, include_bleed=False, include_history=True):
     #### Reuse saved participant assignments for all three input sets and collect fitted records.
     outputs = {}
     for fold in range(1, protocol.TEST_FOLDS + 1):
@@ -75,7 +77,8 @@ def fit_test_folds(data, test, validation, model_directory, model_family="logist
         assignments = validation.loc[validation.test_fold.eq(fold), ["id", "validation_fold"]]
         for name in INPUT_SETS:
             tables = evaluate_one(development, testing, assignments, name, fold, model_directory,
-                                  model_family, include_bleed=include_bleed)
+                                  model_family, include_bleed=include_bleed,
+                                  include_history=include_history)
             for key, frame in tables.items():
                 outputs.setdefault(key, []).append(frame)
         print(f"Finished {model_family} test fold {fold}/{protocol.TEST_FOLDS}", flush=True)

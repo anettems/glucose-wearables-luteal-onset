@@ -22,9 +22,11 @@ HISTORY_FILES = ["prediction_alignment_14_2022.csv", "glucose_2022_audited.csv",
                  "sleep_2022_audited.csv", "observations_2022.csv"]
 
 
-def feature_columns(input_set):
-    #### Return only the existing current values, personal deviations and trends.
+def feature_columns(input_set, *, include_history=True):
+    #### Select current values and, for the full models, personal deviations and trends.
     base = list(FEATURE_SETS[input_set])
+    if not include_history:
+        return base
     return base + [f"{name}__deviation" for name in base] + [f"{name}__slope" for name in base]
 
 

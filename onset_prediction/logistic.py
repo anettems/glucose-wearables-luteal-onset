@@ -52,21 +52,21 @@ def create_classifier(strength):
                               tol=settings["tol"], random_state=protocol.SEED)
 
 
-def model_columns(input_set, include_bleed):
-    #### Append the single optional diary predictor after the established sensor columns.
-    columns = protocol.feature_columns(input_set)
+def model_columns(input_set, include_bleed, *, include_history=True):
+    #### Select sensor predictors before appending the optional diary predictor.
+    columns = protocol.feature_columns(input_set, include_history=include_history)
     if include_bleed:
         columns.append(BLEED_FEATURE)
     return columns
 
 
-def fit_logistic(training, input_set, strength, *, include_bleed=False):
+def fit_logistic(training, input_set, strength, *, include_bleed=False, include_history=True):
     #### Fit replacement, population-standard-deviation scaling and regression on training only.
     validate_keys(training)
     labels = training[protocol.TARGET].to_numpy(dtype=float)
     if not np.isin(labels, [0, 1]).all() or set(labels) != {0, 1}:
         raise ValueError("Logistic training requires both binary outcome classes")
-    columns = model_columns(input_set, include_bleed)
+    columns = model_columns(input_set, include_bleed, include_history=include_history)
     medians = training[columns].median()
     if not np.isfinite(medians.to_numpy(dtype=float)).all():
         raise ValueError("A predictor has no finite observed training median")
@@ -127,7 +127,7 @@ def select_strength(scores):
     return float(means.sort_values(["average_precision", "C"], ascending=[False, True]).iloc[0].C)
 
 
-def tune_logistic(development, assignments, input_set, *, include_bleed=False):
+def tune_logistic(development, assignments, input_set, *, include_bleed=False, include_history=True):
     #### Fit every candidate on two validation folds and assess the third, without test inputs.
     validate_assignment(development, assignments, "validation_fold", protocol.VALIDATION_FOLDS)
     scores, predictions, parameters = [], [], []
@@ -136,7 +136,8 @@ def tune_logistic(development, assignments, input_set, *, include_bleed=False):
             ids = assignments.loc[assignments.validation_fold.eq(fold), "id"]
             training = development.loc[~development.id.isin(ids)]
             assessing = development.loc[development.id.isin(ids)]
-            fitted = fit_logistic(training, input_set, strength, include_bleed=include_bleed)
+            fitted = fit_logistic(training, input_set, strength, include_bleed=include_bleed,
+                                  include_history=include_history)
             probabilities = predict_logistic(fitted, assessing)
             part = assessing[protocol.KEY + [protocol.TARGET]].assign(
                 probability=probabilities, C=strength, validation_fold=fold)

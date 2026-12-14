@@ -44,13 +44,14 @@ def create_forest(leaf_size, *, positive_weight=1):
         oob_score=False, verbose=0, warm_start=False, ccp_alpha=0, monotonic_cst=None)
 
 
-def fit_forest(training, input_set, leaf_size, *, positive_weight=1, include_bleed=False):
+def fit_forest(training, input_set, leaf_size, *, positive_weight=1, include_bleed=False,
+               include_history=True):
     #### Fit training medians and the fixed-depth forest, without standardising the inputs.
     validate_keys(training)
     labels = training[protocol.TARGET].to_numpy(dtype=float)
     if not np.isin(labels, [0, 1]).all() or set(labels) != {0, 1}:
         raise ValueError("Random-forest training requires both binary outcome classes")
-    columns = model_columns(input_set, include_bleed)
+    columns = model_columns(input_set, include_bleed, include_history=include_history)
     medians = training[columns].median()
     if not np.isfinite(medians.to_numpy(dtype=float)).all():
         raise ValueError("A predictor has no finite observed training median")
@@ -104,7 +105,7 @@ def select_leaf_size(scores):
     return int(selected.iloc[0].min_samples_leaf)
 
 
-def tune_forest(development, assignments, input_set, *, include_bleed=False):
+def tune_forest(development, assignments, input_set, *, include_bleed=False, include_history=True):
     #### Assess each leaf size on the same three participant-disjoint validation folds.
     validate_assignment(development, assignments, "validation_fold", protocol.VALIDATION_FOLDS)
     scores, predictions, parameters = [], [], []
@@ -113,7 +114,8 @@ def tune_forest(development, assignments, input_set, *, include_bleed=False):
             ids = assignments.loc[assignments.validation_fold.eq(fold), "id"]
             training = development.loc[~development.id.isin(ids)]
             assessing = development.loc[development.id.isin(ids)]
-            fitted = fit_forest(training, input_set, leaf_size, include_bleed=include_bleed)
+            fitted = fit_forest(training, input_set, leaf_size, include_bleed=include_bleed,
+                                include_history=include_history)
             probabilities = predict_forest(fitted, assessing)
             part = assessing[protocol.KEY + [protocol.TARGET]].assign(
                 probability=probabilities, min_samples_leaf=leaf_size, validation_fold=fold)

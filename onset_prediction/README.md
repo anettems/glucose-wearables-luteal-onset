@@ -7,11 +7,10 @@ evaluations available in `results/`:
 
 ```powershell
 code/.venv/Scripts/python.exe code/onset_prediction/bleed_experiment.py
-code/.venv/Scripts/python.exe code/onset_prediction/bleed_experiment.py --include-today
 ```
 
-The first command uses the three future days. The second matches the saved
-forecast that covers today through day two. Both use the latest identifiable
+Use the next three calendar days starting tomorrow for current analyses. The
+window including today is a historical run. Use the latest identifiable bleed
 start strictly before the prediction day, because the diary has no entry times.
 A start is a self-report of light or heavier flow following a report of no flow
 or spotting on the preceding calendar day. Gaps and missing responses do not
@@ -28,8 +27,19 @@ within each model family and sensor input set.
 The generated observations and identified starts go under
 `code/data/processed/onset_bleed_2022_v1`; the executable freeze, coverage audit,
 new model outputs and paired estimates go under `results/onset_bleed_2022_v1`.
-The second command uses directories named `onset_bleed_today_2022_v1`. To repeat
-either run, supply fresh destinations with `--processed-dir` and `--results-dir`.
+To repeat the run, supply fresh destinations with `--processed-dir` and `--results-dir`.
+
+For supplementary balanced accuracy, sensitivity and precision, run the daily
+classification comparison on the saved future-only predictions:
+
+```powershell
+code/.venv/Scripts/python.exe code/onset_prediction/bleed_classification.py
+```
+
+The assessment uses the existing validation-only threshold rule separately for
+each test fold and model configuration. It saves the selected thresholds, pooled
+and fold-level confusion counts, and paired participant bootstrap intervals
+under `results/onset_bleed_classification_2022_v1`.
 
 ## Sensor-only analysis
 
@@ -198,13 +208,12 @@ fitted models and selected thresholds. Undefined precision (no positive
 predictions) remains missing. Sensitivity counts positive days, not distinct
 onset events. No models are refitted and no alert rules are introduced.
 
-## Three-day window including today
+## Historical three-day window including today
 
 The [supplement](TODAY_PROTOCOL.md) defines a second outcome for t, t+1 and t+2
-at the same 14:00 prediction time. Use `--include-today` for each stage. The
-commands below retain the original test and validation assignments, after auditing
-them on the revised outcome. They write to fresh, versioned `*_today_2022_v1`
-directories. See `horizon_comparison_2022_v1` under `results/` for the comparison.
+at the same 14:00 prediction time. The archived comparison is in
+`results/horizon_comparison_2022_v1`. These commands document how the historical
+run was produced with the original test and validation assignments.
 
 ```powershell
 code/.venv/Scripts/python.exe -m unittest discover -s code/onset_prediction/tests -v

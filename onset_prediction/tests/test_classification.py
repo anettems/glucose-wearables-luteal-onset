@@ -13,6 +13,7 @@ from sklearn.metrics import (accuracy_score, balanced_accuracy_score, precision_
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from onset_prediction import protocol
+from onset_prediction.bleed_classification import compare_metrics
 from onset_prediction.classification import (bootstrap_classification, classification_interval,
                                              classify_family, confusion_counts, count_metrics,
                                              select_threshold, summarise, validate_validation)
@@ -124,6 +125,22 @@ class ClassificationTests(unittest.TestCase):
             expected = count_metrics(confusion_counts(repeated[protocol.TARGET], repeated.predicted_positive))
             self.assertEqual(row.accuracy, expected["accuracy"])
             self.assertEqual(row.precision, expected["precision"])
+
+    def test_bleed_comparison_matches_bootstrap_replicates(self):
+        #### Reordering draws must preserve paired intervals, while missing draws must fail.
+        original = pd.DataFrame({"model_family": "random_forest", "input_set": "wearable",
+                                 "replicate": [1, 2, 3], "bleed_timing": False,
+                                 "balanced_accuracy": [.5, .6, .7], "sensitivity": [.4, .5, .6],
+                                 "precision": [.1, .2, np.nan]})
+        bleed = original.assign(bleed_timing=True, balanced_accuracy=[.6, .7, .8],
+                                sensitivity=[.5, .6, .7], precision=[.2, .3, .4])
+        pooled = pd.concat([original.iloc[:1], bleed.iloc[:1]], ignore_index=True)
+        draws = pd.concat([original, bleed.iloc[::-1]], ignore_index=True)
+        scores = compare_metrics(pooled, draws).set_index("metric")
+        np.testing.assert_allclose(scores[["difference", "ci_lower", "ci_upper"]], .1)
+        self.assertEqual(scores.loc["precision", "valid_resamples"], 2)
+        with self.assertRaisesRegex(ValueError, "paired"):
+            compare_metrics(pooled, draws.iloc[:-1])
 
 
 if __name__ == "__main__":

@@ -1,5 +1,38 @@
 # Three-day onset probability analysis
 
+## Adding self-reported bleed timing
+
+Run the paired comparison from the thesis workspace with the archived sensor-only
+evaluations available in `results/`:
+
+```powershell
+code/.venv/Scripts/python.exe code/onset_prediction/bleed_experiment.py
+code/.venv/Scripts/python.exe code/onset_prediction/bleed_experiment.py --include-today
+```
+
+The first command uses the three future days. The second matches the saved
+forecast that covers today through day two. Both use the latest identifiable
+start strictly before the prediction day, because the diary has no entry times.
+A start is a self-report of light or heavier flow following a report of no flow
+or spotting on the preceding calendar day. Gaps and missing responses do not
+establish a start. The elapsed number of calendar days is the only added
+predictor. It is carried forward from the last identifiable start and may be
+missing or stale where reporting is incomplete.
+
+Keep every saved observation key, outcome and participant split. Replace missing
+bleed timing with the corresponding training participants' median and tune the
+models using the original rules. Pair the new and archived held-out probabilities
+with the same 2,000 bootstrap draws. The comparison tests the added predictor
+within each model family and sensor input set.
+
+The generated observations and identified starts go under
+`code/data/processed/onset_bleed_2022_v1`; the executable freeze, coverage audit,
+new model outputs and paired estimates go under `results/onset_bleed_2022_v1`.
+The second command uses directories named `onset_bleed_today_2022_v1`. To repeat
+either run, supply fresh destinations with `--processed-dir` and `--results-dir`.
+
+## Sensor-only analysis
+
 This folder implements preparation, logistic regression and random forest for protocol
 `2026-11-03-onset-3d-v1`, described in the workspace's `EVALUATION_PROTOCOL.md`.
 The preparation and freeze stages do not fit models or generate predictions.

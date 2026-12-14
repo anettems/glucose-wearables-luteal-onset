@@ -93,11 +93,11 @@ def validate_assignment(data, assignments, column, count):
         raise ValueError("Participant assignment has missing or unexpected folds")
 
 
-def cohort_counts(data, links, stage, test_fold, validation_fold):
+def cohort_counts(data, links, stage, test_fold, validation_fold, extra_features=()):
     #### Check outcome classes, event counts and observed predictors in one planned cohort.
     positive = int(data[protocol.TARGET].sum())
     events = len(represented_events(data, links))
-    observed = data[protocol.feature_columns("combined")].notna().sum()
+    observed = data[protocol.feature_columns("combined") + list(extra_features)].notna().sum()
     feasible = positive > 0 and len(data) > positive and events > 0 and observed.gt(0).all()
     record = {"stage": stage, "test_fold": test_fold, "validation_fold": validation_fold,
               "participants": data.id.nunique(), "eligible_days": len(data), "positive_days": positive,
@@ -109,7 +109,7 @@ def cohort_counts(data, links, stage, test_fold, validation_fold):
     return record, availability
 
 
-def audit_folds(data, links, test, validation):
+def audit_folds(data, links, test, validation, *, extra_features=()):
     #### Verify participant separation and count all forty assessment and training cohorts.
     validate_assignment(data, test, "test_fold", protocol.TEST_FOLDS)
     if set(validation.test_fold) != set(range(1, protocol.TEST_FOLDS + 1)):
@@ -131,7 +131,7 @@ def audit_folds(data, links, test, validation):
                 raise ValueError("Training participants overlap an assessment cohort")
             cohorts.extend([("validation", number, assessing), ("training", number, training)])
         for stage, number, cohort in cohorts:
-            record, observed = cohort_counts(cohort, links, stage, fold, number)
+            record, observed = cohort_counts(cohort, links, stage, fold, number, extra_features)
             rows.append(record)
             availability.extend(observed)
     return pd.DataFrame(rows), pd.DataFrame(availability)

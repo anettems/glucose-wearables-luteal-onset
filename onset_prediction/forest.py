@@ -10,7 +10,7 @@ from sklearn.ensemble import RandomForestClassifier
 
 from onset_prediction import protocol
 from onset_prediction.folds import validate_assignment
-from onset_prediction.logistic import input_matrix
+from onset_prediction.logistic import input_matrix, model_columns
 from onset_prediction.metrics import probability_metrics, validate_scores
 from onset_prediction.outcomes import validate_keys
 
@@ -44,13 +44,13 @@ def create_forest(leaf_size, *, positive_weight=1):
         oob_score=False, verbose=0, warm_start=False, ccp_alpha=0, monotonic_cst=None)
 
 
-def fit_forest(training, input_set, leaf_size, *, positive_weight=1):
+def fit_forest(training, input_set, leaf_size, *, positive_weight=1, include_bleed=False):
     #### Fit training medians and the fixed-depth forest, without standardising the inputs.
     validate_keys(training)
     labels = training[protocol.TARGET].to_numpy(dtype=float)
     if not np.isin(labels, [0, 1]).all() or set(labels) != {0, 1}:
         raise ValueError("Random-forest training requires both binary outcome classes")
-    columns = protocol.feature_columns(input_set)
+    columns = model_columns(input_set, include_bleed)
     medians = training[columns].median()
     if not np.isfinite(medians.to_numpy(dtype=float)).all():
         raise ValueError("A predictor has no finite observed training median")
@@ -75,10 +75,11 @@ def predict_forest(fitted, assessment):
 
 def parameter_rows(fitted):
     #### Record fitted replacement values and forest constraints alongside each predictor.
+    glucose = protocol.feature_columns("glucose")
     rows = []
     for name in fitted.columns:
         rows.append({"feature": name, "training_median": float(fitted.medians[name]),
-                     "replacement_allowed": name in protocol.feature_columns("wearable"),
+                     "replacement_allowed": name not in glucose,
                      "min_samples_leaf": fitted.estimator.min_samples_leaf,
                      "n_estimators": len(fitted.estimator.estimators_),
                      "max_depth": fitted.estimator.max_depth,
@@ -103,7 +104,7 @@ def select_leaf_size(scores):
     return int(selected.iloc[0].min_samples_leaf)
 
 
-def tune_forest(development, assignments, input_set):
+def tune_forest(development, assignments, input_set, *, include_bleed=False):
     #### Assess each leaf size on the same three participant-disjoint validation folds.
     validate_assignment(development, assignments, "validation_fold", protocol.VALIDATION_FOLDS)
     scores, predictions, parameters = [], [], []
@@ -112,7 +113,7 @@ def tune_forest(development, assignments, input_set):
             ids = assignments.loc[assignments.validation_fold.eq(fold), "id"]
             training = development.loc[~development.id.isin(ids)]
             assessing = development.loc[development.id.isin(ids)]
-            fitted = fit_forest(training, input_set, leaf_size)
+            fitted = fit_forest(training, input_set, leaf_size, include_bleed=include_bleed)
             probabilities = predict_forest(fitted, assessing)
             part = assessing[protocol.KEY + [protocol.TARGET]].assign(
                 probability=probabilities, min_samples_leaf=leaf_size, validation_fold=fold)

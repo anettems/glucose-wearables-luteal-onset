@@ -28,11 +28,12 @@ def model_components(model_family):
 
 
 def evaluate_one(development, testing, assignments, input_set, test_fold, model_directory,
-                 model_family="logistic_regression"):
+                 model_family="logistic_regression", *, include_bleed=False):
     #### Tune on validation participants, refit all development participants, then test once.
     tune, fit, predict, record_parameters, setting = model_components(model_family)
-    chosen, tuning, validation, validation_parameters = tune(development, assignments, input_set)
-    fitted = fit(development, input_set, chosen)
+    chosen, tuning, validation, validation_parameters = tune(
+        development, assignments, input_set, include_bleed=include_bleed)
+    fitted = fit(development, input_set, chosen, include_bleed=include_bleed)
     probabilities = predict(fitted, testing)
     prediction = testing[protocol.KEY + [protocol.TARGET]].assign(probability=probabilities)
     parameters = record_parameters(fitted)
@@ -54,17 +55,18 @@ def evaluate_one(development, testing, assignments, input_set, test_fold, model_
 
 
 def check_shared_replacements(parameters):
-    #### Verify that shared wearable inputs use exactly the same medians in every common fit.
+    #### Verify that shared replaceable predictors use the same medians in every common fit.
     group_columns = ["test_fold", "feature"]
     if "validation_fold" in parameters:
         setting = "C" if "C" in parameters else "min_samples_leaf"
         group_columns.extend(["validation_fold", setting])
     shared = parameters.loc[parameters.replacement_allowed]
     if shared.groupby(group_columns).training_median.nunique().gt(1).any():
-        raise ValueError("Wearable-only and combined models have different shared replacement medians")
+        raise ValueError("Input sets have different shared replacement medians")
 
 
-def fit_test_folds(data, test, validation, model_directory, model_family="logistic_regression"):
+def fit_test_folds(data, test, validation, model_directory, model_family="logistic_regression",
+                   *, include_bleed=False):
     #### Reuse saved participant assignments for all three input sets and collect fitted records.
     outputs = {}
     for fold in range(1, protocol.TEST_FOLDS + 1):
@@ -72,7 +74,8 @@ def fit_test_folds(data, test, validation, model_directory, model_family="logist
         development, testing = data.loc[~data.id.isin(ids)], data.loc[data.id.isin(ids)]
         assignments = validation.loc[validation.test_fold.eq(fold), ["id", "validation_fold"]]
         for name in INPUT_SETS:
-            tables = evaluate_one(development, testing, assignments, name, fold, model_directory, model_family)
+            tables = evaluate_one(development, testing, assignments, name, fold, model_directory,
+                                  model_family, include_bleed=include_bleed)
             for key, frame in tables.items():
                 outputs.setdefault(key, []).append(frame)
         print(f"Finished {model_family} test fold {fold}/{protocol.TEST_FOLDS}", flush=True)

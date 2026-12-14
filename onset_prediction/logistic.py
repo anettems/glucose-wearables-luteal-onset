@@ -14,6 +14,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from onset_prediction import protocol
+from onset_prediction.bleed_features import BLEED_FEATURE
 from onset_prediction.folds import validate_assignment
 from onset_prediction.metrics import probability_metrics, validate_scores
 from onset_prediction.outcomes import validate_keys
@@ -31,13 +32,13 @@ class FittedLogistic:
 
 
 def input_matrix(data, columns, medians):
-    #### Replace only wearable predictors with supplied training medians, never glucose inputs.
+    #### Replace missing wearable values and optional bleed timing with supplied training medians.
     matrix = data[columns].copy()
     glucose = protocol.feature_columns("glucose")
     if matrix[[name for name in columns if name in glucose]].isna().any().any():
         raise ValueError("Glucose inputs must be observed and are not replaced")
-    wearable = [name for name in columns if name not in glucose]
-    matrix[wearable] = matrix[wearable].fillna(medians)
+    replaceable = [name for name in columns if name not in glucose]
+    matrix[replaceable] = matrix[replaceable].fillna(medians)
     if not np.isfinite(matrix.to_numpy(dtype=float)).all():
         raise ValueError("A model input or training replacement value is not finite")
     return matrix.to_numpy(dtype=float)
@@ -51,13 +52,21 @@ def create_classifier(strength):
                               tol=settings["tol"], random_state=protocol.SEED)
 
 
-def fit_logistic(training, input_set, strength):
+def model_columns(input_set, include_bleed):
+    #### Append the single optional diary predictor after the established sensor columns.
+    columns = protocol.feature_columns(input_set)
+    if include_bleed:
+        columns.append(BLEED_FEATURE)
+    return columns
+
+
+def fit_logistic(training, input_set, strength, *, include_bleed=False):
     #### Fit replacement, population-standard-deviation scaling and regression on training only.
     validate_keys(training)
     labels = training[protocol.TARGET].to_numpy(dtype=float)
     if not np.isin(labels, [0, 1]).all() or set(labels) != {0, 1}:
         raise ValueError("Logistic training requires both binary outcome classes")
-    columns = protocol.feature_columns(input_set)
+    columns = model_columns(input_set, include_bleed)
     medians = training[columns].median()
     if not np.isfinite(medians.to_numpy(dtype=float)).all():
         raise ValueError("A predictor has no finite observed training median")
@@ -90,10 +99,11 @@ def parameter_rows(fitted):
     #### Save medians, scaling and coefficients in predictor order for reproducibility checks.
     scaler = fitted.pipeline.named_steps["standardscaler"]
     classifier = fitted.pipeline.named_steps["logisticregression"]
+    glucose = protocol.feature_columns("glucose")
     rows = []
     for index, name in enumerate(fitted.columns):
         rows.append({"feature": name, "training_median": float(fitted.medians[name]),
-                     "replacement_allowed": name in protocol.feature_columns("wearable"),
+                     "replacement_allowed": name not in glucose,
                      "mean": float(scaler.mean_[index]), "scale": float(scaler.scale_[index]),
                      "coefficient": float(classifier.coef_[0, index]),
                      "intercept": float(classifier.intercept_[0]),
@@ -117,7 +127,7 @@ def select_strength(scores):
     return float(means.sort_values(["average_precision", "C"], ascending=[False, True]).iloc[0].C)
 
 
-def tune_logistic(development, assignments, input_set):
+def tune_logistic(development, assignments, input_set, *, include_bleed=False):
     #### Fit every candidate on two validation folds and assess the third, without test inputs.
     validate_assignment(development, assignments, "validation_fold", protocol.VALIDATION_FOLDS)
     scores, predictions, parameters = [], [], []
@@ -126,7 +136,7 @@ def tune_logistic(development, assignments, input_set):
             ids = assignments.loc[assignments.validation_fold.eq(fold), "id"]
             training = development.loc[~development.id.isin(ids)]
             assessing = development.loc[development.id.isin(ids)]
-            fitted = fit_logistic(training, input_set, strength)
+            fitted = fit_logistic(training, input_set, strength, include_bleed=include_bleed)
             probabilities = predict_logistic(fitted, assessing)
             part = assessing[protocol.KEY + [protocol.TARGET]].assign(
                 probability=probabilities, C=strength, validation_fold=fold)

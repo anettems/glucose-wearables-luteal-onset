@@ -62,7 +62,7 @@ def measurement_timeline():
 
 
 def outcome_examples():
-    #### Illustrate positive, negative and unknown outcomes using future start statuses.
+    #### Show how onset status on the three future days determines the outcome.
     fig, ax = plt.subplots(figsize=(6.5, 1.4))
     fig.subplots_adjust(left=.025, right=.975, bottom=.03, top=.97)
     diagram_axis(ax)
@@ -73,10 +73,10 @@ def outcome_examples():
         ax.text(x, .92, label, ha='center', va='center', fontsize=10)
     ax.text(.84, .92, 'Outcome', ha='center', va='center', fontsize=9)
 
-    #### Include a positive example with an unknown day to show that a known start suffices.
-    examples = [('Positive', ['No start', 'Start', 'Unknown'], GREEN),
-                ('Negative', ['No start'] * 3, BLUE),
-                ('Unknown', ['No start', 'Unknown', 'No start'], GREY)]
+    #### A single known onset makes the outcome positive even if another day is unknown.
+    examples = [('Positive', ['No onset', 'Onset', 'Unknown'], GREEN),
+                ('Negative', ['No onset'] * 3, BLUE),
+                ('Unknown', ['No onset', 'Unknown', 'No onset'], GREY)]
     for y, (outcome, statuses, colour) in zip([.62, .35, .08], examples):
         for x, status in zip(centres, statuses):
             box(ax, x - .11, y, .22, .20, status, colour)

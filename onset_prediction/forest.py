@@ -47,6 +47,14 @@ def create_forest(leaf_size, *, positive_weight=1):
 def fit_forest(training, input_set, leaf_size, *, positive_weight=1, include_bleed=False,
                include_history=True):
     #### Fit training medians and the fixed-depth forest, without standardising the inputs.
+    estimator = create_forest(leaf_size, positive_weight=positive_weight)
+    return fit_forest_estimator(training, input_set, estimator, include_bleed=include_bleed,
+                                include_history=include_history)
+
+
+def fit_forest_estimator(training, input_set, estimator, *, include_bleed=False,
+                         include_history=True):
+    #### Apply the same training-only preparation to a configured forest.
     validate_keys(training)
     labels = training[protocol.TARGET].to_numpy(dtype=float)
     if not np.isin(labels, [0, 1]).all() or set(labels) != {0, 1}:
@@ -56,7 +64,6 @@ def fit_forest(training, input_set, leaf_size, *, positive_weight=1, include_ble
     if not np.isfinite(medians.to_numpy(dtype=float)).all():
         raise ValueError("A predictor has no finite observed training median")
     matrix = input_matrix(training, columns, medians)
-    estimator = create_forest(leaf_size, positive_weight=positive_weight)
     estimator.fit(matrix, labels.astype(int))
     return FittedForest(estimator, columns, medians, tuple(sorted(training.id.unique())),
                         len(training), input_set)

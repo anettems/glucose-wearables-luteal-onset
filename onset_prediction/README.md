@@ -208,6 +208,24 @@ fitted models and selected thresholds. Undefined precision (no positive
 predictions) remains missing. Sensitivity counts positive days, not distinct
 onset events. No models are refitted and no alert rules are introduced.
 
+## Broader forest tuning grid
+
+Run `code/.venv/Scripts/python.exe code/onset_prediction/forest_grid.py` with
+the archived sensor-only forest available. This follow-up reuses the features,
+participant splits and training-only median replacement. The broader grid uses
+depths 3 and 5 and minimum leaf sizes 1, 5, 10 and 20. Settings are selected by
+mean validation average precision, with exact ties favouring larger leaves
+and then shallower trees.
+
+The script checks that the original grid reproduces the archived test
+probabilities. It compares pooled held-out specificity at 50% and 70%
+sensitivity using the receiver operating characteristic curve. If a jump crosses
+the requested sensitivity, the comparison uses linear interpolation between the
+adjacent points. These comparisons describe discrimination at matched sensitivity.
+The 95% intervals pair the original 2,000 participant draws and are conditional
+on the fitted models. Outputs go to `results/onset_forest_grid_2022_v1` by default.
+Use `--output` with a fresh directory under `results/` to repeat the run.
+
 ## Historical three-day window including today
 
 The [supplement](TODAY_PROTOCOL.md) defines a second outcome for t, t+1 and t+2
